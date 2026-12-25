@@ -51,7 +51,7 @@ const miles = n => n ? Number(n).toLocaleString('es-AR') : '';
 const sum = (a, f) => a.reduce((t, x) => t + f(x), 0);
 // Dentro de la app Android, la parte nativa se ve como window.Android; en el navegador no existe.
 const NATIVO = window.Android || null;
-const VERSION = 26; // subir junto con el nombre del caché en sw.js
+const VERSION = 27; // subir junto con el nombre del caché en sw.js
 const NATIVO_ULTIMA = 3; // última versión publicada de la parte Android (Puente.version)
 const APK = 'https://github.com/SantiiBurgos/claude/releases/download/apk/';
 const RE_MONTO = /\$\s?(\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?/;
@@ -110,7 +110,9 @@ const inicial = () => ({
 
 let S = inicial();
 let ym = hoy().slice(0, 7);
-let tab = 'inicio';
+// mes.html es la misma app mostrando solo la planilla del mes, pensada para la computadora.
+const PLANILLA = document.body.dataset.modo === 'planilla';
+let tab = PLANILLA ? 'planilla' : 'inicio';
 let deudorSel = null; // persona abierta en "Me deben"
 let evoSel = null; // mes elegido en el gráfico de evolución
 // Cada guardado sube el número de revisión, para detectar si otra ventana de la app guardó después.
@@ -186,8 +188,8 @@ function deudaDesde(m) {
 function render() {
   const actual = ym === mesActual();
   $('#mes-label').innerHTML = `${mesNombre(ym)} ${ym.slice(0, 4)}${actual ? '' : '<small>volver a hoy</small>'}`;
-  for (const b of $('#tabs').children) b.classList.toggle('on', b.dataset.tab === (tab === 'deudor' ? 'plan' : tab));
-  $('#view').innerHTML = ({ inicio: vInicio, mensual: vMensual, resumen: vResumen, plan: vPlan, ajustes: vAjustes, buscar: vBuscar, deudor: vDeudor, importar: vImportar })[tab]();
+  for (const b of $('#tabs')?.children || []) b.classList.toggle('on', b.dataset.tab === (tab === 'deudor' ? 'plan' : tab));
+  $('#view').innerHTML = ({ inicio: vInicio, mensual: vMensual, resumen: vResumen, plan: vPlan, ajustes: vAjustes, buscar: vBuscar, deudor: vDeudor, importar: vImportar, planilla: vPlanilla })[tab]();
   if (tab === 'plan') actualizarDolarAhorro();
 }
 
@@ -376,7 +378,79 @@ function vMensual() {
     html += `<h2><span>Sin cuenta</span></h2><div class="card">` + huerfanos.map(x => `<button class="row" data-act="editar-comp" data-id="${x.c.id}"><span class="grow t">${esc(x.c.nombre)}</span><span class="badge">${x.etiqueta}</span><span class="amt num neg">${fmt(x.monto)}</span></button>`).join('') + '</div>';
   }
   if (!items.length) html += `<div class="empty">No hay cuotas ni gastos fijos en ${mesNombre(ym)}.</div>`;
-  return html + `<button class="btn line" data-act="nuevo-comp">+ Agregar cuota o gasto fijo</button>`;
+  return html + `<button class="btn line" data-act="nuevo-comp">+ Agregar cuota o gasto fijo</button>${NATIVO ? '' : '<a class="btn ghost" href="mes.html">Ver como planilla (para computadora)</a>'}`;
+}
+
+/* ---------- planilla del mes (mes.html) ---------- */
+// Texto blanco o negro, el que mejor se lea sobre un color.
+function tintaSobre(hex) {
+  const l = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+  return .2126 * l[0] + .7152 * l[1] + .0722 * l[2] > .18 ? '#111' : '#fff';
+}
+const estiloBloque = c => esColor(c) ? `style="--c:${c};--tinta:${tintaSobre(c)}"` : 'style="--c:#6b7280;--tinta:#fff"';
+function vPlanilla() {
+  if (!S.compromisos.length && !S.ingresos.length) {
+    return `<section class="vacio"><h1>Todavía no hay datos en esta computadora</h1>
+      <p>En el teléfono, entrá a Ajustes y tocá «Guardar respaldo» para mandarte el archivo por Drive o mail. Después elegilo acá, o arrastralo a esta ventana.</p>
+      <label class="btn" for="importar">Elegir el respaldo</label></section>`;
+  }
+  const items = compsMes(ym), sig = addYm(ym, 1), ant = addYm(ym, -1), itemsSig = compsMes(sig), pagos = S.pagos[ym] || {};
+  const nSig = mesNombre(sig), nAnt = mesNombre(ant), suma = l => sum(l, x => x.monto);
+  const conocidas = new Set(S.cuentas.map(c => c.id));
+  const grupos = [...S.cuentas.map(c => ({ c, es: x => x.c.cuentaId === c.id })), { c: { id: '', nombre: 'Sin cuenta' }, es: x => !conocidas.has(x.c.cuentaId) }]
+    .map(g => ({ c: g.c, its: items.filter(g.es).sort((a, b) => (a.c.dia || 99) - (b.c.dia || 99)), sigue: suma(itemsSig.filter(g.es)) }))
+    .filter(g => g.its.length || g.sigue);
+
+  const bloques = grupos.map(({ c, its, sigue }) => `<section class="bloque" ${estiloBloque(c.color)}>
+    <header>${marca(c, 36)}<span>${esc(c.nombre)}${c.vence ? ` <small>vence el ${c.vence}</small>` : ''}</span></header>
+    <table><thead><tr><th>Cuotas</th><th>Producto</th><th class="m">Monto</th><th class="p">Pago</th></tr></thead><tbody>
+    ${its.map(x => { const ok = !!pagos[x.c.id], nota = [x.c.dia ? 'Se cobra el ' + x.c.dia : '', x.c.usd ? fmtUsd(x.c.usd) : ''].filter(Boolean).join(' · '); return `<tr class="${ok ? 'pagado' : ''}" data-act="editar-comp" data-id="${x.c.id}">
+      <td class="cuota ${x.ultima ? 'ultima' : ''}" ${x.ultima ? 'title="Última cuota"' : ''}>${x.etiqueta}</td>
+      <td><button class="nombre">${esc(x.c.nombre)}</button>${nota ? `<span class="nota">${nota}</span>` : ''}</td>
+      <td class="m num neg">${fmt(x.monto)}</td>
+      <td class="p"><button class="check ${ok ? 'on' : ''}" data-act="pagar" data-id="${x.c.id}" aria-label="${esc(x.c.nombre)}: marcar como pagado" aria-pressed="${ok}">✓</button></td></tr>`; }).join('')}
+    </tbody></table>
+    ${c.id ? `<button class="agregar" data-act="nuevo-comp" data-id="${c.id}">+ Agregar</button>` : ''}
+    <footer><div class="pie total"><span>TOTAL</span><span class="num">${fmt(suma(its))}</span></div>
+    <div class="pie sigue"><span>Sigue en ${nSig}</span><span class="num">${fmt(sigue)}</span></div></footer></section>`).join('');
+
+  const ings = ingresosMes(ym), ing = suma(ings), total = suma(items), pagado = suma(items.filter(x => pagos[x.c.id]));
+  const resto = ing - total, gas = totalGastos(ym), pres = prestadoNeto(ym), itemsAnt = compsMes(ant), dif = total - suma(itemsAnt);
+  // Mes terminado: lo que se gastó. Mes en curso o futuro: el tope, o lo gastado si ya lo superó.
+  const cerrado = ym < mesActual(), usaTope = !cerrado && S.presupuesto > gas, variables = usaTope ? S.presupuesto : gas, ahorro = resto - variables;
+  // La comparación con el mes anterior solo se muestra si ese mes tiene ingresos cargados: si no, está incompleto y engaña.
+  const signo = n => n < 0 ? 'neg' : 'pos';
+  const fila = (t, v, cl = '', tr = '') => `<tr class="${tr}"><td>${t}</td><td class="m num ${cl}">${v}</td></tr>`;
+  return `<div class="planilla"><div class="bloques">${bloques || `<div class="empty">No hay cuotas ni gastos fijos en ${mesNombre(ym)}.</div>`}</div>
+    <aside class="lateral">
+      <section class="bloque" ${estiloBloque('#2e9e4f')}><header>Ingresos</header><table><tbody>
+        ${ings.map(x => `<tr data-act="editar-ing" data-id="${x.c.id}"><td><button class="nombre">${esc(x.c.nombre)}</button></td><td class="m num pos">${fmt(x.monto)}</td></tr>`).join('')}
+        ${fila('TOTAL INGRESOS', fmt(ing), 'pos', 'fuerte verde')}</tbody></table>
+        <button class="agregar" data-act="nuevo-ing">+ Agregar ingreso</button></section>
+      <section class="bloque" ${estiloBloque('#c0392b')}><header>A pagar</header><table><tbody>
+        ${grupos.filter(g => g.its.length).map(g => fila(esc(g.c.nombre), fmt(suma(g.its)), 'neg')).join('')}
+        ${fila('TOTAL A PAGAR', fmt(total), 'neg', 'fuerte rojo')}
+        ${fila('Ya pagado', fmt(pagado))}${fila('Falta pagar', fmt(total - pagado), total - pagado > 0 ? 'neg' : '')}</tbody></table></section>
+      <section class="bloque" ${estiloBloque('#1e63d6')}><header>Resumen de ${mesNombre(ym)}</header><table><tbody>
+        ${fila('RESTO', fmt(resto), signo(resto), 'fuerte')}
+        ${ing ? fila('% del ingreso comprometido', (total / ing * 100).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + '%') : ''}
+        ${itemsAnt.length && ingresosMes(ant).length ? fila(`A pagar, contra ${nAnt}`, (dif > 0 ? '+' : '') + fmt(dif), dif > 0 ? 'neg' : 'pos') : ''}
+        ${fila(`Compromisos que siguen en ${nSig}`, fmt(suma(itemsSig)), 'neg')}
+        ${fila(usaTope ? 'Gastos variables (tu tope)' : 'Gastos variables (lo gastado)', fmt(variables), 'neg')}
+        ${fila('AHORRO DEL MES', fmt(ahorro), signo(ahorro), 'fuerte ' + (ahorro < 0 ? 'rojo' : 'verde'))}</tbody></table></section>
+      ${cerrado || usaTope || pres ? `<div class="hint">${[usaTope ? `Llevás gastados ${fmt(gas)} del tope de ${fmt(S.presupuesto)}.` : '', pres > 0 ? `No descuenta ${fmt(pres)} que prestaste y todavía no te devolvieron.` : ''].filter(Boolean).join(' ')}</div>` : ''}
+    </aside></div>`;
+}
+// Permite arrastrar el respaldo a la ventana, además de elegirlo con el botón.
+if (PLANILLA) {
+  addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('soltar'); });
+  addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('soltar'); });
+  addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('soltar'); if (e.dataTransfer.files[0] && !hoja) importar(e.dataTransfer.files[0]); });
+  addEventListener('keydown', e => {
+    if (e.key === 'Escape' && hoja) return cerrar();
+    if (hoja || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { ym = addYm(ym, e.key === 'ArrowLeft' ? -1 : 1); render(); }
+  });
 }
 
 function vResumen() {
@@ -878,7 +952,7 @@ async function formGasto(g, extra = {}) {
 }
 
 // Compromisos (cuotas / fijos) e ingresos comparten forma: nombre, monto, tipo y desde cuándo.
-async function formComp(c, esIngreso) {
+async function formComp(c, esIngreso, ctaInicial) {
   const ed = !!c, lista = esIngreso ? 'ingresos' : 'compromisos';
   const nAct = ed && c.tipo === 'cuotas' ? Math.min(c.total, Math.max(1, ymIdx(ym) - ymIdx(c.inicio) + 1)) : 1;
   const vis = ed ? enMes(c, ym) : null;
@@ -886,11 +960,11 @@ async function formComp(c, esIngreso) {
   const tipos = esIngreso ? [{ v: 'mensual', l: 'Todos los meses' }, { v: 'unico', l: 'Solo este mes' }]
     : [{ v: 'cuotas', l: 'En cuotas' }, { v: 'mensual', l: 'Fijo mensual' }, { v: 'unico', l: 'Un solo pago' }];
   abrir({
-    title: (ed ? 'Editar ' : 'Nuevo ') + (esIngreso ? 'ingreso' : 'cuota o fijo'), imagen: img, adjunto: !!img,
+    title: (ed ? 'Editar ' : esIngreso ? 'Nuevo ' : 'Nueva ') + (esIngreso ? 'ingreso' : 'cuota o fijo'), imagen: img, adjunto: !!img,
     fields: [
       { name: 'monto', type: 'money', value: ed ? (vis ? vis.monto : c.monto) : 0, label: 'Monto' },
       { name: 'nombre', type: 'text', label: esIngreso ? 'De dónde viene' : 'Qué es', value: c?.nombre, placeholder: esIngreso ? 'Ej: sueldo' : 'Ej: alquiler, teclado…' },
-      ...(esIngreso ? [] : [{ name: 'cuentaId', type: 'chips', label: 'Tarjeta o cuenta', value: c?.cuentaId || S.cuentas.find(x => x.tipo === 'credito')?.id || S.cuentas[0]?.id, options: opCuentas() }]),
+      ...(esIngreso ? [] : [{ name: 'cuentaId', type: 'chips', label: 'Tarjeta o cuenta', value: c?.cuentaId || ctaInicial || S.cuentas.find(x => x.tipo === 'credito')?.id || S.cuentas[0]?.id, options: opCuentas() }]),
       { name: 'tipo', type: 'chips', label: 'Se repite', value: c?.tipo || (esIngreso ? 'mensual' : 'cuotas'), options: tipos },
       { name: 'n', type: 'number', label: `Cuota que toca en ${mesNombre(ym)}`, value: nAct, showIf: v => v.tipo === 'cuotas' },
       { name: 'total', type: 'number', label: 'Cantidad total de cuotas', value: c?.total || 3, showIf: v => v.tipo === 'cuotas' },
@@ -1030,7 +1104,7 @@ async function actualizarApp() {
   if (!navigator.onLine) return toast('Necesitás conexión para actualizar');
   toast('Buscando la última versión…');
   try {
-    const archivos = ['./', 'index.html', 'app.js', 'styles.css', 'manifest.webmanifest'];
+    const archivos = ['./', 'index.html', 'mes.html', 'app.js', 'styles.css', 'mes.css', 'manifest.webmanifest'];
     const frescos = await Promise.all(archivos.map(f => fetch(f, { cache: 'no-store' })));
     if (frescos.some(r => !r.ok)) throw 0;
     // Deja una sola copia guardada, con lo recién bajado, que es la que va a usar la app al recargar.
@@ -1408,7 +1482,7 @@ const acciones = {
   'mes-hoy': () => { ym = mesActual(); },
   'nuevo-gasto': () => formGasto(),
   'editar-gasto': id => formGasto(S.gastos.find(g => g.id === id)),
-  'nuevo-comp': () => formComp(null, false),
+  'nuevo-comp': id => formComp(null, false, id),
   'editar-comp': id => formComp(S.compromisos.find(c => c.id === id), false),
   'nuevo-ing': () => formComp(null, true),
   'editar-ing': id => formComp(S.ingresos.find(c => c.id === id), true),
