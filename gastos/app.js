@@ -51,7 +51,7 @@ const miles = n => n ? Number(n).toLocaleString('es-AR') : '';
 const sum = (a, f) => a.reduce((t, x) => t + f(x), 0);
 // Dentro de la app Android, la parte nativa se ve como window.Android; en el navegador no existe.
 const NATIVO = window.Android || null;
-const VERSION = 27; // subir junto con el nombre del caché en sw.js
+const VERSION = 28; // subir junto con el nombre del caché en sw.js
 const NATIVO_ULTIMA = 3; // última versión publicada de la parte Android (Puente.version)
 const APK = 'https://github.com/SantiiBurgos/claude/releases/download/apk/';
 const RE_MONTO = /\$\s?(\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?/;
@@ -405,7 +405,7 @@ function vPlanilla() {
     <header>${marca(c, 36)}<span>${esc(c.nombre)}${c.vence ? ` <small>vence el ${c.vence}</small>` : ''}</span></header>
     <table><thead><tr><th>Cuotas</th><th>Producto</th><th class="m">Monto</th><th class="p">Pago</th></tr></thead><tbody>
     ${its.map(x => { const ok = !!pagos[x.c.id], nota = [x.c.dia ? 'Se cobra el ' + x.c.dia : '', x.c.usd ? fmtUsd(x.c.usd) : ''].filter(Boolean).join(' · '); return `<tr class="${ok ? 'pagado' : ''}" data-act="editar-comp" data-id="${x.c.id}">
-      <td class="cuota ${x.ultima ? 'ultima' : ''}" ${x.ultima ? 'title="Última cuota"' : ''}>${x.etiqueta}</td>
+      <td class="cuota ${x.ultima ? 'ultima' : ''}" ${x.ultima ? 'title="Última cuota"' : ''}>${x.c.tipo === 'unico' ? '1/1' : x.etiqueta}</td>
       <td><button class="nombre">${esc(x.c.nombre)}</button>${nota ? `<span class="nota">${nota}</span>` : ''}</td>
       <td class="m num neg">${fmt(x.monto)}</td>
       <td class="p"><button class="check ${ok ? 'on' : ''}" data-act="pagar" data-id="${x.c.id}" aria-label="${esc(x.c.nombre)}: marcar como pagado" aria-pressed="${ok}">✓</button></td></tr>`; }).join('')}

@@ -1,4 +1,4 @@
-const CACHE = 'gastos-v27';
+const CACHE = 'gastos-v28';
 const SHELL = ['./', 'index.html', 'mes.html', 'styles.css', 'mes.css', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
